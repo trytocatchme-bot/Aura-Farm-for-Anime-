@@ -21,9 +21,11 @@ local DashEvent = ReplicatedStorage:WaitForChild("DashEvent")
 local ApplyMutation = ReplicatedStorage:WaitForChild("ApplyMutation")
 local GetQTERolls = ReplicatedStorage:WaitForChild("GetQTERolls")
 local ChaseResult = ReplicatedStorage:WaitForChild("Events"):WaitForChild("ChaseResult")
+local TrainAuraEvent = ReplicatedStorage:WaitForChild("Events"):WaitForChild("TrainAuraEvent")
 
--- Stato globale per l'Autofarm continuo
+-- Stato globale per i Loop
 local AutoCollectEnabled = false
+local AutoAuraEnabled = false
 
 ------------------------------------------------------------------------
 -- TAB 1: AUTOMAZIONE DASH
@@ -93,6 +95,27 @@ DashTab:AddButton({
     end
 })
 
+-- NUOVO: Toggle per lo spam dell'Aura x2
+local AuraToggle = DashTab:AddToggle("AutoAuraToggle", {
+    Title = "⚡ Auto Aura x2",
+    Description = "Spamma l'evento dell'aura ogni 0.1 secondi",
+    Default = false,
+    Callback = function(Value)
+        AutoAuraEnabled = Value
+    end
+})
+
+-- Loop indipendente per lo spam dell'Aura (0.1 secondi)
+task.spawn(function()
+    while Window and task.wait(0.1) do
+        if AutoAuraEnabled then
+            pcall(function()
+                TrainAuraEvent:FireServer(true)
+            end)
+        end
+    end
+end)
+
 ------------------------------------------------------------------------
 -- TAB 2: FARM SOLDI (CORREZIONE TOTALE PER TUTTI GLI STAND)
 ------------------------------------------------------------------------
@@ -118,35 +141,30 @@ local function getMyPlot()
     return nil
 end
 
-local function collectAllStands()
+local function collectAllStands(isLoop)
     local player = game.Players.LocalPlayer
-    local character = player.Character
-    if not character then return end
-    
+    local character = player.Character or player.CharacterAdded:Wait()
     local rootPart = character:FindFirstChild("HumanoidRootPart")
     if not rootPart then return end
     
     local myPlot = getMyPlot()
     if not myPlot then return end
     
-    -- Cartelle dei 3 piani
     local folders = {"ModelStands", "ModelStands_Floor2", "ModelStands_Floor3"}
     
     for _, folderName in ipairs(folders) do
         local floorFolder = myPlot:FindFirstChild(folderName)
         if floorFolder then
-            -- Invece di cercare per nome (ModelStand1, ecc.), prendiamo direttamente TUTTI gli oggetti della cartella
             for _, stand in ipairs(floorFolder:GetChildren()) do
-                if not AutoCollectEnabled then break end
+                if isLoop and not AutoCollectEnabled then break end
                 
-                -- Cerca l'hitbox scendendo in profondità nell'oggetto, a prescindere dal nome dello stand
                 local standClaim = stand:FindFirstChild("StandClaim")
                 local hitbox = standClaim and standClaim:FindFirstChild("StandClaimHitbox")
                 
                 if hitbox and hitbox:FindFirstChild("TouchInterest") then
                     if firetouchinterest then
                         firetouchinterest(rootPart, hitbox, 0)
-                        task.wait(0.005) -- Delay ridotto per rendere la transizione istantanea su 30 stand
+                        task.wait()
                         firetouchinterest(rootPart, hitbox, 1)
                     else
                         local oldCFrame = hitbox.CFrame
@@ -165,7 +183,7 @@ MoneyTab:AddButton({
     Title = "💰 Riscuoti Ora (3 Piani - 30 Stand)",
     Description = "Raccoglie i soldi all'istante da tutti i piani",
     Callback = function()
-        collectAllStands()
+        collectAllStands(false) 
         Fluent:Notify({ Title = "Riscossione", Content = "Eseguita la riscossione su tutti i 3 piani!", Duration = 2 })
     end
 })
@@ -179,12 +197,13 @@ local AutoToggle = MoneyTab:AddToggle("AutoCollectToggle", {
     end
 })
 
--- Loop indipendente velocizzato a 0.5 secondi (essendo più leggero ora elabora tutto istantaneamente)
+-- Loop indipendente ottimizzato per i soldi
 task.spawn(function()
-    while true do
-        task.wait(0.5)
+    while Window and task.wait(0.5) do
         if AutoCollectEnabled then
-            pcall(collectAllStands)
+            pcall(function()
+                collectAllStands(true)
+            end)
         end
     end
 end)
